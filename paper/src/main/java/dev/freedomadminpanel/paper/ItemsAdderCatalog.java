@@ -22,6 +22,7 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
 final class ItemsAdderCatalog implements Listener, PluginMessageListener {
     private final FreedomAdminPanelPaper plugin;
     private List<byte[]> parts = List.of();
+    private boolean partial;
     private int generation;
 
     ItemsAdderCatalog(FreedomAdminPanelPaper plugin) {
@@ -45,6 +46,7 @@ final class ItemsAdderCatalog implements Listener, PluginMessageListener {
     private void rebuild() {
         int revision = ++generation;
         parts = List.of();
+        partial = false;
         Iterator<String> ids = new ArrayList<>(CustomStack.getNamespacedIdsInRegistry()).iterator();
         CatalogPacket.Builder builder = new CatalogPacket.Builder();
         plugin.getServer().getScheduler().runTaskTimer(plugin, task -> {
@@ -56,8 +58,19 @@ final class ItemsAdderCatalog implements Listener, PluginMessageListener {
                 String id = ids.next();
                 try {
                     CustomStack custom = CustomStack.getInstance(id);
-                    if (custom != null) builder.add(row(id, custom.getItemStack()));
+                    if (custom == null) {
+                        partial = true;
+                        continue;
+                    }
+                    builder.add(row(id, custom.getItemStack()));
+                } catch (CatalogPacket.CatalogFullException e) {
+                    partial = true;
+                    parts = builder.finish();
+                    task.cancel();
+                    plugin.getLogger().warning(e.getMessage() + ". Клиенты получат неполный каталог.");
+                    return;
                 } catch (IOException | RuntimeException e) {
+                    partial = true;
                     plugin.getLogger().warning("Пропущен предмет " + id + ": " + e.getMessage());
                 }
             }
@@ -87,8 +100,9 @@ final class ItemsAdderCatalog implements Listener, PluginMessageListener {
             player.sendPluginMessage(plugin, channel, CatalogPacket.response(request, 0, 0, new byte[0]));
             return;
         }
+        int total = partial ? snapshot.size() | CatalogPacket.PARTIAL : snapshot.size();
         for (int i = 0; i < snapshot.size(); i++) {
-            player.sendPluginMessage(plugin, channel, CatalogPacket.response(request, i, snapshot.size(), snapshot.get(i)));
+            player.sendPluginMessage(plugin, channel, CatalogPacket.response(request, i, total, snapshot.get(i)));
         }
     }
 }

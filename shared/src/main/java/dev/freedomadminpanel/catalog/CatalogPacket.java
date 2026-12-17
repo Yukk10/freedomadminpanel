@@ -14,6 +14,15 @@ public final class CatalogPacket {
     public static final byte REQUEST = 4;
     public static final byte RESPONSE = 5;
     public static final int MAX_PARTS = 256;
+    // Старший бит поля total отмечает неполный снимок, остальные биты — число частей.
+    public static final int PARTIAL = 0x8000;
+
+    public static final class CatalogFullException extends IOException {
+        public CatalogFullException() {
+            super("Превышен лимит в " + MAX_PARTS + " частей справочника ItemsAdder");
+        }
+    }
+
     private static final int MAX_BYTES = 30000;
 
     public record Row(String id, String name, String material, String model,
@@ -47,7 +56,7 @@ public final class CatalogPacket {
             for (int value : row.colors()) out.writeInt(value);
             if (bytes.size() > MAX_BYTES) throw new IOException("Слишком большая модель " + row.id());
             if (current.size() + bytes.size() > MAX_BYTES) {
-                if (parts.size() >= MAX_PARTS - 1) throw new IOException("Справочник переполнен");
+                if (parts.size() >= MAX_PARTS - 1) throw new CatalogFullException();
                 parts.add(current.toByteArray());
                 current.reset();
             }

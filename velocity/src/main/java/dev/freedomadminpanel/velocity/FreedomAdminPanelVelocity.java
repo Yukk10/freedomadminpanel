@@ -51,7 +51,7 @@ import org.slf4j.Logger;
 public final class FreedomAdminPanelVelocity {
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.from("freedomadminpanel:main");
     private static final MinecraftChannelIdentifier CATALOG = MinecraftChannelIdentifier.from(CatalogPacket.CHANNEL);
-    private final Map<UUID, Long> lastCatalog = new ConcurrentHashMap<>();
+    private final Map<Player, CatalogRequests> catalogRequests = new ConcurrentHashMap<>();
     private static final String ADMIN_PERMISSION = "freedomadminpanel.admin";
     private static final long LIST_COOLDOWN_MS = 1000L;
     private final ProxyServer proxy;
@@ -113,7 +113,7 @@ public final class FreedomAdminPanelVelocity {
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         this.directory.seen(event.getPlayer());
-        lastCatalog.remove(event.getPlayer().getUniqueId());
+        catalogRequests.remove(event.getPlayer());
         this.lastListRequest.remove(event.getPlayer().getUniqueId());
         this.pendingList.remove(event.getPlayer().getUniqueId());
     }
@@ -135,8 +135,48 @@ public final class FreedomAdminPanelVelocity {
             event.setResult(ForwardResult.handled());
             if (event.getSource() instanceof Player player) {
                 byte[] data = event.getData();
+                if (data.length == 9 && data[0] == CatalogPacket.REQUEST) {
+                    ByteBuffer packet = ByteBuffer.wrap(data);
+                    if (packet.getInt(1) == Protocol.VERSION && player.isActive() && allowed(player)) {
+                        catalogRequests.computeIfAbsent(player, CatalogRequests::new).submit(packet.getInt(5));
+                    }
+                    return;
+                }
                 this.proxy.getScheduler().buildTask(this, () -> this.handle(player, data)).schedule();
             }
+        }
+    }
+
+    // Регистрируем запросы в порядке получения. На одного игрока приходится один таймер.
+    private final class CatalogRequests {
+        private final Player player;
+        private long nextSend;
+        private int latest;
+        private boolean scheduled;
+
+        CatalogRequests(Player player) {
+            this.player = player;
+        }
+
+        synchronized void submit(int id) {
+            latest = id;
+            if (scheduled) return;
+            long wait = nextSend - System.currentTimeMillis();
+            if (wait <= 0) {
+                sendLatest();
+                return;
+            }
+            scheduled = true;
+            proxy.getScheduler().buildTask(FreedomAdminPanelVelocity.this, this::sendLatest)
+                .delay(wait, TimeUnit.MILLISECONDS).schedule();
+        }
+
+        private synchronized void sendLatest() {
+            scheduled = false;
+            if (catalogRequests.get(player) != this || !player.isActive() || !allowed(player)) return;
+            nextSend = System.currentTimeMillis() + 1000;
+            player.getCurrentServer().ifPresent(server ->
+                server.sendPluginMessage(CATALOG, ByteBuffer.allocate(4).putInt(latest).array()));
         }
     }
 
@@ -151,20 +191,6 @@ public final class FreedomAdminPanelVelocity {
                 player.sendPluginMessage(CHANNEL, Protocol.encodeDenied("Нет права " + this.config.permission));
             } else {
         switch (type) {
-                    case CatalogPacket.REQUEST:
-                        if (in.readInt() != Protocol.VERSION) return;
-                        int catalogId = in.readInt();
-                        long now = System.currentTimeMillis();
-                        lastCatalog.compute(player.getUniqueId(), (uuid, previous) -> {
-                            if (previous != null && now - previous < 1000) {
-                                player.sendPluginMessage(CHANNEL, CatalogPacket.response(catalogId, 0, 0, new byte[0]));
-                                return previous;
-                            }
-                            player.getCurrentServer().ifPresent(server ->
-                                server.sendPluginMessage(CATALOG, ByteBuffer.allocate(4).putInt(catalogId).array()));
-                            return now;
-                        });
-                        return;
                     case 1:
                         int version = in.readInt();
                         int requestId = in.readInt();

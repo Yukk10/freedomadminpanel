@@ -18,6 +18,7 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
     private static int nextRequest;
     private final int request = ++nextRequest;
     private List<List<ItemCatalog.Entry>> parts;
+    private boolean partial;
     private long deadline;
     private String catalogStatus = "Загрузка ItemsAdder…";
     private static final int ROW = 36;
@@ -96,7 +97,8 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
     public void receive(DataInputStream in) throws IOException {
         if (deadline == 0 || in.readInt() != request) return;
         int index = in.readUnsignedShort();
-        int total = in.readUnsignedShort();
+        int header = in.readUnsignedShort();
+        int total = header & ~CatalogPacket.PARTIAL;
         if (total == 0) {
             finishLoading("Повтори запрос, открыв справочник снова");
             return;
@@ -105,6 +107,7 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
         if (parts == null) parts = new ArrayList<>(Collections.nCopies(total, null));
         if (parts.size() != total || parts.get(index) != null) return;
         parts.set(index, CatalogPacket.readRows(in).stream().map(ItemCatalog::custom).toList());
+        partial |= (header & CatalogPacket.PARTIAL) != 0;
         if (parts.contains(null)) return;
 
         int savedPage = page;
@@ -168,8 +171,9 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
         int x = px + 10;
         int w = pw - 20;
         ctx.drawTextWithShadow(textRenderer, "Справочник · " + results.size(), x, py + 10, Theme.TEXT);
-        String hint = "ЛКМ — копировать ID";
-        ctx.drawText(textRenderer, hint, x + w - textRenderer.getWidth(hint), py + 10, Theme.MUTED, false);
+        boolean warn = partial && (category == ItemCatalog.Category.ALL || category == ItemCatalog.Category.CUSTOM);
+        String hint = warn ? "ItemsAdder: список неполный" : "ЛКМ — копировать ID";
+        ctx.drawText(textRenderer, hint, x + w - textRenderer.getWidth(hint), py + 10, warn ? Theme.ORANGE : Theme.MUTED, false);
         int hovered = rowAt(mouseX, mouseY);
         int start = page * rows;
         for (int i = start; i < Math.min(start + rows, results.size()); i++) {

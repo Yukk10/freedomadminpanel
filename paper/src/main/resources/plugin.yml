@@ -4,7 +4,7 @@ main: dev.freedomadminpanel.paper.FreedomAdminPanelPaper
 api-version: '1.21'
 author: yukio
 description: Записывает историю тюрьмы CMI для мода и плагина freedomadminpanel
-softdepend: [CMI]
+softdepend: [CMI, ItemsAdder]
 commands:
   jailhistory:
     description: История тюрьмы игрока

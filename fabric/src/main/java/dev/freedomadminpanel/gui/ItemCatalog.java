@@ -1,5 +1,8 @@
 package dev.freedomadminpanel.gui;
 
+import dev.freedomadminpanel.catalog.CatalogPacket;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.CustomModelDataComponent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -17,7 +20,7 @@ import net.minecraft.util.Identifier;
 
 final class ItemCatalog {
     enum Category {
-        ALL("Все"), BLOCKS("Блоки"), ITEMS("Предметы"), EGGS("Яйца призыва");
+        ALL("Все"), BLOCKS("Блоки"), ITEMS("Предметы"), EGGS("Яйца"), CUSTOM("Кастомные");
 
         final String label;
 
@@ -66,6 +69,20 @@ final class ItemCatalog {
         String russian = ru.get(key, english);
         String searchText = normalize(id + " " + russian + " " + english);
         return new Entry(id.toString(), russian, english, item.getDefaultStack(), category, searchText);
+    }
+
+    static Entry custom(CatalogPacket.Row row) {
+        Identifier material = Identifier.tryParse(row.material());
+        ItemStack icon = material == null ? ItemStack.EMPTY : Registries.ITEM.get(material).getDefaultStack();
+        if (!icon.isEmpty()) {
+            Identifier model = Identifier.tryParse(row.model());
+            if (!row.model().isEmpty() && model != null) icon.set(DataComponentTypes.ITEM_MODEL, model);
+            if (!row.floats().isEmpty() || !row.flags().isEmpty() || !row.strings().isEmpty() || !row.colors().isEmpty()) {
+                icon.set(DataComponentTypes.CUSTOM_MODEL_DATA,
+                    new CustomModelDataComponent(row.floats(), row.flags(), row.strings(), row.colors()));
+            }
+        }
+        return new Entry(row.id(), row.name(), "ItemsAdder", icon, Category.CUSTOM, normalize(row.id() + " " + row.name()));
     }
 
     static String normalize(String value) {

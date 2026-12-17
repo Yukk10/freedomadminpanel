@@ -1,6 +1,9 @@
 package dev.freedomadminpanel.velocity;
 
 import com.google.inject.Inject;
+import com.velocitypowered.api.proxy.ServerConnection;
+import dev.freedomadminpanel.catalog.CatalogPacket;
+import java.nio.ByteBuffer;
 import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.command.SimpleCommand.Invocation;
@@ -47,6 +50,8 @@ import org.slf4j.Logger;
 )
 public final class FreedomAdminPanelVelocity {
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.from("freedomadminpanel:main");
+    private static final MinecraftChannelIdentifier CATALOG = MinecraftChannelIdentifier.from(CatalogPacket.CHANNEL);
+    private final Map<UUID, Long> lastCatalog = new ConcurrentHashMap<>();
     private static final String ADMIN_PERMISSION = "freedomadminpanel.admin";
     private static final long LIST_COOLDOWN_MS = 1000L;
     private final ProxyServer proxy;
@@ -72,7 +77,7 @@ public final class FreedomAdminPanelVelocity {
         this.config = PluginConfig.load(this.dataDir, this.logger);
         this.directory = new PlayerDirectory(this.proxy, this.logger, this.config, this.dataDir, this::runAsync);
         this.skins = new SkinService(this.proxy, this.logger);
-        this.proxy.getChannelRegistrar().register(new ChannelIdentifier[]{CHANNEL});
+        this.proxy.getChannelRegistrar().register(new ChannelIdentifier[]{CHANNEL, CATALOG});
         this.proxy.getScheduler().buildTask(this, () -> this.directory.saveIfDirty()).repeat(1L, TimeUnit.MINUTES).schedule();
         CommandMeta meta = this.proxy.getCommandManager().metaBuilder("fapanel").aliases(new String[]{"freedomadminpanel"}).plugin(this).build();
         this.proxy.getCommandManager().register(meta, new FreedomAdminPanelVelocity.AdminCommand());
@@ -108,12 +113,24 @@ public final class FreedomAdminPanelVelocity {
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         this.directory.seen(event.getPlayer());
+        lastCatalog.remove(event.getPlayer().getUniqueId());
         this.lastListRequest.remove(event.getPlayer().getUniqueId());
         this.pendingList.remove(event.getPlayer().getUniqueId());
     }
 
     @Subscribe
     public void onPluginMessage(PluginMessageEvent event) {
+        if (CATALOG.equals(event.getIdentifier())) {
+            event.setResult(ForwardResult.handled());
+            if (event.getSource() instanceof ServerConnection server && event.getTarget() instanceof Player player
+                && player.getCurrentServer().orElse(null) == server && allowed(player)) {
+                byte[] data = event.getData();
+                if (data.length >= 9 && data[0] == CatalogPacket.RESPONSE) {
+                    player.sendPluginMessage(CHANNEL, data);
+                }
+            }
+            return;
+        }
         if (CHANNEL.equals(event.getIdentifier())) {
             event.setResult(ForwardResult.handled());
             if (event.getSource() instanceof Player player) {
@@ -134,6 +151,20 @@ public final class FreedomAdminPanelVelocity {
                 player.sendPluginMessage(CHANNEL, Protocol.encodeDenied("Нет права " + this.config.permission));
             } else {
         switch (type) {
+                    case CatalogPacket.REQUEST:
+                        if (in.readInt() != Protocol.VERSION) return;
+                        int catalogId = in.readInt();
+                        long now = System.currentTimeMillis();
+                        lastCatalog.compute(player.getUniqueId(), (uuid, previous) -> {
+                            if (previous != null && now - previous < 1000) {
+                                player.sendPluginMessage(CHANNEL, CatalogPacket.response(catalogId, 0, 0, new byte[0]));
+                                return previous;
+                            }
+                            player.getCurrentServer().ifPresent(server ->
+                                server.sendPluginMessage(CATALOG, ByteBuffer.allocate(4).putInt(catalogId).array()));
+                            return now;
+                        });
+                        return;
                     case 1:
                         int version = in.readInt();
                         int requestId = in.readInt();

@@ -8,6 +8,11 @@ subprojects {
 
     plugins.withType<JavaPlugin> {
         extensions.configure<JavaPluginExtension> {
+            if (project.name in setOf("paper", "velocity", "fabric")) {
+                sourceSets.named("main") {
+                    java.srcDir(rootProject.file("shared/src/main/java"))
+                }
+            }
             sourceCompatibility = JavaVersion.VERSION_21
             targetCompatibility = JavaVersion.VERSION_21
         }

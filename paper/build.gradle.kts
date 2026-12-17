@@ -12,6 +12,7 @@ repositories {
 }
 
 dependencies {
+    compileOnly("beer.devs:itemsadder-api:${property("itemsadder_api_version")}") { isTransitive = false }
     compileOnly("io.papermc.paper:paper-api:${property("paper_api_version")}")
     // CMI платный и не публикует API в maven — компилируемся против заглушек (в jar они не попадают)
     compileOnly(project(":stubs:cmi-api"))

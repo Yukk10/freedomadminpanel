@@ -14,6 +14,9 @@ public final class FreedomAdminPanelPaper extends JavaPlugin {
     @Override
     public void onEnable() {
         this.saveDefaultConfig();
+        if (getServer().getPluginManager().isPluginEnabled("ItemsAdder")) {
+            new ItemsAdderCatalog(this).register();
+        }
         this.serverName = this.getConfig().getString("server", "");
         this.db = new JailDatabase(this.getConfig());
         this.writes = Executors.newSingleThreadExecutor(r -> {

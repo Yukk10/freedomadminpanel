@@ -94,7 +94,10 @@ public class ModPanelScreen extends BaseMenuScreen {
         this.sections.add(hero);
         this.sections
             .add(
-                new TileLayout.Section("Инструменты", -13712202, 4, 0)
+                new TileLayout.Section("Инструменты", -13712202, 5, 0)
+                    .add("catalog", this.tile("Справочник", Theme.TEAL, ActionTile.Icon.item(Items.BOOKSHELF),
+                        t -> this.client.setScreen(new ItemCatalogScreen(this)))
+                        .hint("Блоки и предметы — поиск по русскому и английскому названию или ID", null))
                     .add("reports", this.run("Репорты", -13712202, Items.BOOK, "reports", "Просмотр репортов"))
                     .add("vanish", this.run("Ваниш", -13712202, Items.GLASS, "vanish", "Включить / выключить невидимость"))
                     .add("adminchat", this.run("Админ-чат", -13712202, Items.OAK_SIGN, "adminchat", "Переключить чат админ-состава"))

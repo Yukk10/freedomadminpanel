@@ -1,0 +1,70 @@
+package dev.freedomadminpanel.gui;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.block.Block;
+import net.minecraft.client.resource.language.TranslationStorage;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.resource.ResourceManager;
+import net.minecraft.util.Identifier;
+
+final class ItemCatalog {
+    enum Category {
+        ALL("Все"), BLOCKS("Блоки"), ITEMS("Предметы"), EGGS("Яйца призыва");
+
+        final String label;
+
+        Category(String label) {
+            this.label = label;
+        }
+    }
+
+    record Entry(String id, String russian, String english, ItemStack icon, Category category, String searchText) {}
+
+    private ItemCatalog() {}
+
+    static List<Entry> load(ResourceManager resources) {
+        TranslationStorage en = TranslationStorage.load(resources, List.of("en_us"), false);
+        TranslationStorage ru = TranslationStorage.load(resources, List.of("ru_ru"), false);
+        List<Entry> entries = new ArrayList<>();
+        for (Item item : Registries.ITEM) {
+            Identifier id = Registries.ITEM.getId(item);
+            if (!id.getNamespace().equals("minecraft") || item == Items.AIR) continue;
+
+            Category category = Category.ITEMS;
+            if (Registries.BLOCK.containsId(id)) {
+                category = Category.BLOCKS;
+            } else if (id.getPath().endsWith("_spawn_egg")) {
+                category = Category.EGGS;
+            }
+            entries.add(entry(id, item.getTranslationKey(), item, category, ru, en));
+        }
+
+        // Логи могут содержать отдельные ID настенных вариантов, жидкостей и других блоков без предмета.
+        for (Block block : Registries.BLOCK) {
+            Identifier id = Registries.BLOCK.getId(block);
+            if (!id.getNamespace().equals("minecraft") || Registries.ITEM.containsId(id)) continue;
+            entries.add(entry(id, block.getTranslationKey(), block.asItem(), Category.BLOCKS, ru, en));
+        }
+        entries.sort(Comparator.comparing(Entry::russian, String.CASE_INSENSITIVE_ORDER).thenComparing(Entry::id));
+        return entries;
+    }
+
+    private static Entry entry(Identifier id, String key, Item item, Category category,
+                               TranslationStorage ru, TranslationStorage en) {
+        String fallback = id.getPath().replace('_', ' ');
+        String english = en.get(key, fallback);
+        String russian = ru.get(key, english);
+        String searchText = normalize(id + " " + russian + " " + english);
+        return new Entry(id.toString(), russian, english, item.getDefaultStack(), category, searchText);
+    }
+
+    static String normalize(String value) {
+        return value.strip().toLowerCase(Locale.ROOT).replace('ё', 'е').replace('_', ' ');
+    }
+}

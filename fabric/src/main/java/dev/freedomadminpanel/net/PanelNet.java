@@ -1,5 +1,7 @@
 package dev.freedomadminpanel.net;
 
+import dev.freedomadminpanel.catalog.CatalogPacket;
+import dev.freedomadminpanel.gui.ItemCatalogScreen;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -112,6 +114,14 @@ public final class PanelNet {
         }
     }
 
+    public static void requestCatalog(int id) {
+        send(out -> {
+            out.writeByte(CatalogPacket.REQUEST);
+            out.writeInt(PROTOCOL_VERSION);
+            out.writeInt(id);
+        });
+    }
+
     public static void requestRecord(String name) {
         if (available()) {
             String key = name.toLowerCase(Locale.ROOT);
@@ -163,6 +173,11 @@ public final class PanelNet {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
             byte type = in.readByte();
             switch (type) {
+                case CatalogPacket.RESPONSE:
+                    if (MinecraftClient.getInstance().currentScreen instanceof ItemCatalogScreen catalog) {
+                        catalog.receive(in);
+                    }
+                    break;
                 case 1:
                     int id = in.readInt();
                     int part = in.readUnsignedShort();

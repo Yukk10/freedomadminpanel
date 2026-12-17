@@ -1,6 +1,9 @@
 package dev.freedomadminpanel.velocity;
 
 import com.google.inject.Inject;
+import com.velocitypowered.api.proxy.ServerConnection;
+import dev.freedomadminpanel.catalog.CatalogPacket;
+import java.nio.ByteBuffer;
 import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.command.SimpleCommand.Invocation;
@@ -47,6 +50,8 @@ import org.slf4j.Logger;
 )
 public final class FreedomAdminPanelVelocity {
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.from("freedomadminpanel:main");
+    private static final MinecraftChannelIdentifier CATALOG = MinecraftChannelIdentifier.from(CatalogPacket.CHANNEL);
+    private final Map<Player, CatalogRequests> catalogRequests = new ConcurrentHashMap<>();
     private static final String ADMIN_PERMISSION = "freedomadminpanel.admin";
     private static final long LIST_COOLDOWN_MS = 1000L;
     private final ProxyServer proxy;
@@ -72,7 +77,7 @@ public final class FreedomAdminPanelVelocity {
         this.config = PluginConfig.load(this.dataDir, this.logger);
         this.directory = new PlayerDirectory(this.proxy, this.logger, this.config, this.dataDir, this::runAsync);
         this.skins = new SkinService(this.proxy, this.logger);
-        this.proxy.getChannelRegistrar().register(new ChannelIdentifier[]{CHANNEL});
+        this.proxy.getChannelRegistrar().register(new ChannelIdentifier[]{CHANNEL, CATALOG});
         this.proxy.getScheduler().buildTask(this, () -> this.directory.saveIfDirty()).repeat(1L, TimeUnit.MINUTES).schedule();
         CommandMeta meta = this.proxy.getCommandManager().metaBuilder("fapanel").aliases(new String[]{"freedomadminpanel"}).plugin(this).build();
         this.proxy.getCommandManager().register(meta, new FreedomAdminPanelVelocity.AdminCommand());
@@ -108,18 +113,70 @@ public final class FreedomAdminPanelVelocity {
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         this.directory.seen(event.getPlayer());
+        catalogRequests.remove(event.getPlayer());
         this.lastListRequest.remove(event.getPlayer().getUniqueId());
         this.pendingList.remove(event.getPlayer().getUniqueId());
     }
 
     @Subscribe
     public void onPluginMessage(PluginMessageEvent event) {
+        if (CATALOG.equals(event.getIdentifier())) {
+            event.setResult(ForwardResult.handled());
+            if (event.getSource() instanceof ServerConnection server && event.getTarget() instanceof Player player
+                && player.getCurrentServer().orElse(null) == server && allowed(player)) {
+                byte[] data = event.getData();
+                if (data.length >= 9 && data[0] == CatalogPacket.RESPONSE) {
+                    player.sendPluginMessage(CHANNEL, data);
+                }
+            }
+            return;
+        }
         if (CHANNEL.equals(event.getIdentifier())) {
             event.setResult(ForwardResult.handled());
             if (event.getSource() instanceof Player player) {
                 byte[] data = event.getData();
+                if (data.length == 9 && data[0] == CatalogPacket.REQUEST) {
+                    ByteBuffer packet = ByteBuffer.wrap(data);
+                    if (packet.getInt(1) == Protocol.VERSION && player.isActive() && allowed(player)) {
+                        catalogRequests.computeIfAbsent(player, CatalogRequests::new).submit(packet.getInt(5));
+                    }
+                    return;
+                }
                 this.proxy.getScheduler().buildTask(this, () -> this.handle(player, data)).schedule();
             }
+        }
+    }
+
+    // Регистрируем запросы в порядке получения. На одного игрока приходится один таймер.
+    private final class CatalogRequests {
+        private final Player player;
+        private long nextSend;
+        private int latest;
+        private boolean scheduled;
+
+        CatalogRequests(Player player) {
+            this.player = player;
+        }
+
+        synchronized void submit(int id) {
+            latest = id;
+            if (scheduled) return;
+            long wait = nextSend - System.currentTimeMillis();
+            if (wait <= 0) {
+                sendLatest();
+                return;
+            }
+            scheduled = true;
+            proxy.getScheduler().buildTask(FreedomAdminPanelVelocity.this, this::sendLatest)
+                .delay(wait, TimeUnit.MILLISECONDS).schedule();
+        }
+
+        private synchronized void sendLatest() {
+            scheduled = false;
+            if (catalogRequests.get(player) != this || !player.isActive() || !allowed(player)) return;
+            nextSend = System.currentTimeMillis() + 1000;
+            player.getCurrentServer().ifPresent(server ->
+                server.sendPluginMessage(CATALOG, ByteBuffer.allocate(4).putInt(latest).array()));
         }
     }
 

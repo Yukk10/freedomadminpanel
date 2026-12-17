@@ -1,5 +1,11 @@
 package dev.freedomadminpanel.gui;
 
+import dev.freedomadminpanel.catalog.CatalogPacket;
+import dev.freedomadminpanel.net.PanelNet;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
@@ -8,7 +14,14 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 
-final class ItemCatalogScreen extends BaseMenuScreen {
+public final class ItemCatalogScreen extends BaseMenuScreen {
+    private static final long CATALOG_IDLE_TIMEOUT_MS = 5_000L;
+    private static int nextRequest;
+    private final int request = ++nextRequest;
+    private List<List<ItemCatalog.Entry>> parts;
+    private boolean partial;
+    private long deadline;
+    private String catalogStatus = "Загрузка ItemsAdder…";
     private static final int ROW = 36;
     private List<ItemCatalog.Entry> entries;
     private List<ItemCatalog.Entry> results;
@@ -27,7 +40,11 @@ final class ItemCatalogScreen extends BaseMenuScreen {
 
     @Override
     protected void init() {
-        if (entries == null) entries = ItemCatalog.load(client.getResourceManager());
+        if (entries == null) {
+            entries = ItemCatalog.load(client.getResourceManager());
+            deadline = Util.getMeasuringTimeMs() + CATALOG_IDLE_TIMEOUT_MS;
+            PanelNet.requestCatalog(request);
+        }
         rows = Math.clamp((height - 16 - 108) / ROW, 1, 10);
         layoutPanel(460, 108 + rows * ROW);
         int x = px + 10;
@@ -44,7 +61,7 @@ final class ItemCatalogScreen extends BaseMenuScreen {
         setInitialFocus(search);
 
         ItemCatalog.Category[] categories = ItemCatalog.Category.values();
-        int buttonWidth = (w - 12) / categories.length;
+        int buttonWidth = (w - 4 * (categories.length - 1)) / categories.length;
         FlatButton[] buttons = new FlatButton[categories.length];
         for (int i = 0; i < categories.length; i++) {
             ItemCatalog.Category option = categories[i];
@@ -63,6 +80,53 @@ final class ItemCatalogScreen extends BaseMenuScreen {
         int savedPage = page;
         filter();
         goTo(savedPage);
+    }
+
+    @Override
+    public void tick() {
+        if (deadline != 0 && Util.getMeasuringTimeMs() >= deadline) {
+            finishLoading("ItemsAdder недоступен на этом сервере");
+        }
+    }
+
+    private void finishLoading(String status) {
+        deadline = 0;
+        parts = null;
+        catalogStatus = status;
+    }
+
+    public void receive(DataInputStream in) throws IOException {
+        if (deadline == 0 || in.readInt() != request) return;
+        int index = in.readUnsignedShort();
+        int header = in.readUnsignedShort();
+        int total = header & ~CatalogPacket.PARTIAL;
+        if (total == 0) {
+            finishLoading("Повтори запрос, открыв справочник снова");
+            return;
+        }
+        if (total > CatalogPacket.MAX_PARTS || index >= total) return;
+        if (parts == null) parts = new ArrayList<>(Collections.nCopies(total, null));
+        if (parts.size() != total || parts.get(index) != null) return;
+        parts.set(index, CatalogPacket.readRows(in).stream().map(ItemCatalog::custom).toList());
+        partial |= (header & CatalogPacket.PARTIAL) != 0;
+        if (parts.contains(null)) {
+            deadline = Util.getMeasuringTimeMs() + CATALOG_IDLE_TIMEOUT_MS;
+            return;
+        }
+
+        int savedPage = page;
+        parts.stream().flatMap(List::stream).sorted(java.util.Comparator.comparing(ItemCatalog.Entry::id))
+            .forEach(entries::add);
+        finishLoading(partial ? "Список ItemsAdder неполный" : "");
+        filter();
+        goTo(savedPage);
+    }
+
+    private String visibleCatalogStatus() {
+        return switch (category) {
+            case ALL, CUSTOM -> catalogStatus;
+            default -> "";
+        };
     }
 
     private void filter() {
@@ -117,9 +181,15 @@ final class ItemCatalogScreen extends BaseMenuScreen {
         super.render(ctx, mouseX, mouseY, delta);
         int x = px + 10;
         int w = pw - 20;
-        ctx.drawTextWithShadow(textRenderer, "Справочник · " + results.size(), x, py + 10, Theme.TEXT);
-        String hint = "ЛКМ — копировать ID";
-        ctx.drawText(textRenderer, hint, x + w - textRenderer.getWidth(hint), py + 10, Theme.MUTED, false);
+        String title = "Справочник · " + results.size();
+        ctx.drawTextWithShadow(textRenderer, title, x, py + 10, Theme.TEXT);
+        String statusText = visibleCatalogStatus();
+        boolean showStatus = !results.isEmpty() && !statusText.isEmpty();
+        String hint = results.isEmpty() ? "" : "ЛКМ — копировать ID";
+        if (showStatus) hint = statusText;
+        hint = Theme.ellipsize(textRenderer, hint, w - textRenderer.getWidth(title) - 8);
+        int statusColor = deadline == 0 ? Theme.ORANGE : Theme.MUTED;
+        ctx.drawText(textRenderer, hint, x + w - textRenderer.getWidth(hint), py + 10, showStatus ? statusColor : Theme.MUTED, false);
         int hovered = rowAt(mouseX, mouseY);
         int start = page * rows;
         for (int i = start; i < Math.min(start + rows, results.size()); i++) {
@@ -136,7 +206,9 @@ final class ItemCatalogScreen extends BaseMenuScreen {
             line(ctx, entry.id(), y + 24, Theme.ACCENT);
         }
         if (results.isEmpty()) {
-            ctx.drawCenteredTextWithShadow(textRenderer, "Ничего не найдено", width / 2, py + 86, Theme.MUTED);
+            String empty = statusText.isEmpty() ? "Ничего не найдено" : statusText;
+            ctx.drawCenteredTextWithShadow(textRenderer, empty, width / 2, py + 86,
+                statusText.isEmpty() ? Theme.MUTED : statusColor);
         }
         boolean feedback = Util.getMeasuringTimeMs() < copiedUntil;
         String status = feedback ? "Скопировано " + copied : "Страница " + (page + 1) + " из " + (lastPage() + 1);

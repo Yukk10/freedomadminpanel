@@ -15,6 +15,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 
 public final class ItemCatalogScreen extends BaseMenuScreen {
+    private static final long CATALOG_IDLE_TIMEOUT_MS = 5_000L;
     private static int nextRequest;
     private final int request = ++nextRequest;
     private List<List<ItemCatalog.Entry>> parts;
@@ -41,7 +42,7 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
     protected void init() {
         if (entries == null) {
             entries = ItemCatalog.load(client.getResourceManager());
-            deadline = Util.getMeasuringTimeMs() + 5000;
+            deadline = Util.getMeasuringTimeMs() + CATALOG_IDLE_TIMEOUT_MS;
             PanelNet.requestCatalog(request);
         }
         rows = Math.clamp((height - 16 - 108) / ROW, 1, 10);
@@ -108,7 +109,10 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
         if (parts.size() != total || parts.get(index) != null) return;
         parts.set(index, CatalogPacket.readRows(in).stream().map(ItemCatalog::custom).toList());
         partial |= (header & CatalogPacket.PARTIAL) != 0;
-        if (parts.contains(null)) return;
+        if (parts.contains(null)) {
+            deadline = Util.getMeasuringTimeMs() + CATALOG_IDLE_TIMEOUT_MS;
+            return;
+        }
 
         int savedPage = page;
         parts.stream().flatMap(List::stream).sorted(java.util.Comparator.comparing(ItemCatalog.Entry::id))

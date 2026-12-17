@@ -1,5 +1,8 @@
 package dev.freedomadminpanel.gui;
 
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import dev.freedomadminpanel.catalog.CatalogPacket;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.CustomModelDataComponent;
@@ -16,6 +19,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.resource.ResourceManager;
+import net.minecraft.text.Text;
+import net.minecraft.text.TextCodecs;
 import net.minecraft.util.Identifier;
 
 final class ItemCatalog {
@@ -82,7 +87,19 @@ final class ItemCatalog {
                     new CustomModelDataComponent(row.floats(), row.flags(), row.strings(), row.colors()));
             }
         }
-        return new Entry(row.id(), row.name(), "ItemsAdder", icon, Category.CUSTOM, normalize(row.id() + " " + row.name()));
+        String name = localizedName(row);
+        return new Entry(row.id(), name, "ItemsAdder", icon, Category.CUSTOM, normalize(row.id() + " " + name));
+    }
+
+    private static String localizedName(CatalogPacket.Row row) {
+        if (row.nameJson().isEmpty()) return row.id();
+        try {
+            // getString применяет язык клиента и переводы активного ресурспака, включая аргументы.
+            return TextCodecs.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(row.nameJson()))
+                .result().map(Text::getString).filter(name -> !name.isBlank()).orElse(row.id());
+        } catch (JsonParseException e) {
+            return row.id();
+        }
     }
 
     static String normalize(String value) {

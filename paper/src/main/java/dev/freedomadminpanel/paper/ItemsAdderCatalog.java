@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.Color;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -84,10 +84,10 @@ final class ItemsAdderCatalog implements Listener, PluginMessageListener {
     private static CatalogPacket.Row row(String id, ItemStack stack) {
         ItemMeta meta = stack.getItemMeta();
         Component title = meta.hasDisplayName() ? meta.displayName() : meta.itemName();
-        String name = title == null ? id : PlainTextComponentSerializer.plainText().serialize(title);
+        String nameJson = title == null ? "" : GsonComponentSerializer.gson().serialize(title);
         String model = meta.hasItemModel() ? meta.getItemModel().toString() : "";
         var data = meta.getCustomModelDataComponent();
-        return new CatalogPacket.Row(id, name, stack.getType().getKey().toString(), model,
+        return new CatalogPacket.Row(id, nameJson, stack.getType().getKey().toString(), model,
             data.getFloats(), data.getFlags(), data.getStrings(), data.getColors().stream().map(Color::asRGB).toList());
     }
 

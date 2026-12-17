@@ -25,7 +25,7 @@ public final class CatalogPacket {
 
     private static final int MAX_BYTES = 30000;
 
-    public record Row(String id, String name, String material, String model,
+    public record Row(String id, String nameJson, String material, String model,
                       List<Float> floats, List<Boolean> flags, List<String> strings, List<Integer> colors) {}
 
     private CatalogPacket() {}
@@ -43,7 +43,7 @@ public final class CatalogPacket {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
             out.writeUTF(row.id());
-            out.writeUTF(row.name());
+            out.writeUTF(row.nameJson());
             out.writeUTF(row.material());
             out.writeUTF(row.model());
             out.writeShort(row.floats().size());
@@ -74,7 +74,7 @@ public final class CatalogPacket {
         List<Row> rows = new ArrayList<>();
         while (in.available() > 0) {
             String id = in.readUTF();
-            String name = in.readUTF();
+            String nameJson = in.readUTF();
             String material = in.readUTF();
             String model = in.readUTF();
             List<Float> floats = new ArrayList<>();
@@ -85,7 +85,7 @@ public final class CatalogPacket {
             for (int i = in.readUnsignedShort(); i > 0; i--) strings.add(in.readUTF());
             List<Integer> colors = new ArrayList<>();
             for (int i = in.readUnsignedShort(); i > 0; i--) colors.add(in.readInt());
-            rows.add(new Row(id, name, material, model, floats, flags, strings, colors));
+            rows.add(new Row(id, nameJson, material, model, floats, flags, strings, colors));
         }
         return rows;
     }

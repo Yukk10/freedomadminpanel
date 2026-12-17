@@ -117,9 +117,16 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
         int savedPage = page;
         parts.stream().flatMap(List::stream).sorted(java.util.Comparator.comparing(ItemCatalog.Entry::id))
             .forEach(entries::add);
-        finishLoading("Ничего не найдено");
+        finishLoading(partial ? "Список ItemsAdder неполный" : "");
         filter();
         goTo(savedPage);
+    }
+
+    private String visibleCatalogStatus() {
+        return switch (category) {
+            case ALL, CUSTOM -> catalogStatus;
+            default -> "";
+        };
     }
 
     private void filter() {
@@ -174,10 +181,15 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
         super.render(ctx, mouseX, mouseY, delta);
         int x = px + 10;
         int w = pw - 20;
-        ctx.drawTextWithShadow(textRenderer, "Справочник · " + results.size(), x, py + 10, Theme.TEXT);
-        boolean warn = partial && (category == ItemCatalog.Category.ALL || category == ItemCatalog.Category.CUSTOM);
-        String hint = warn ? "ItemsAdder: список неполный" : "ЛКМ — копировать ID";
-        ctx.drawText(textRenderer, hint, x + w - textRenderer.getWidth(hint), py + 10, warn ? Theme.ORANGE : Theme.MUTED, false);
+        String title = "Справочник · " + results.size();
+        ctx.drawTextWithShadow(textRenderer, title, x, py + 10, Theme.TEXT);
+        String statusText = visibleCatalogStatus();
+        boolean showStatus = !results.isEmpty() && !statusText.isEmpty();
+        String hint = results.isEmpty() ? "" : "ЛКМ — копировать ID";
+        if (showStatus) hint = statusText;
+        hint = Theme.ellipsize(textRenderer, hint, w - textRenderer.getWidth(title) - 8);
+        int statusColor = deadline == 0 ? Theme.ORANGE : Theme.MUTED;
+        ctx.drawText(textRenderer, hint, x + w - textRenderer.getWidth(hint), py + 10, showStatus ? statusColor : Theme.MUTED, false);
         int hovered = rowAt(mouseX, mouseY);
         int start = page * rows;
         for (int i = start; i < Math.min(start + rows, results.size()); i++) {
@@ -194,8 +206,9 @@ public final class ItemCatalogScreen extends BaseMenuScreen {
             line(ctx, entry.id(), y + 24, Theme.ACCENT);
         }
         if (results.isEmpty()) {
-            String empty = category == ItemCatalog.Category.CUSTOM ? catalogStatus : "Ничего не найдено";
-            ctx.drawCenteredTextWithShadow(textRenderer, empty, width / 2, py + 86, Theme.MUTED);
+            String empty = statusText.isEmpty() ? "Ничего не найдено" : statusText;
+            ctx.drawCenteredTextWithShadow(textRenderer, empty, width / 2, py + 86,
+                statusText.isEmpty() ? Theme.MUTED : statusColor);
         }
         boolean feedback = Util.getMeasuringTimeMs() < copiedUntil;
         String status = feedback ? "Скопировано " + copied : "Страница " + (page + 1) + " из " + (lastPage() + 1);

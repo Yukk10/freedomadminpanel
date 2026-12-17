@@ -2,8 +2,10 @@ package dev.freedomadminpanel.gui;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import net.minecraft.block.Block;
 import net.minecraft.client.resource.language.TranslationStorage;
 import net.minecraft.item.Item;
@@ -32,6 +34,7 @@ final class ItemCatalog {
         TranslationStorage en = TranslationStorage.load(resources, List.of("en_us"), false);
         TranslationStorage ru = TranslationStorage.load(resources, List.of("ru_ru"), false);
         List<Entry> entries = new ArrayList<>();
+        Set<Identifier> addedItemIds = new HashSet<>();
         for (Item item : Registries.ITEM) {
             Identifier id = Registries.ITEM.getId(item);
             if (!id.getNamespace().equals("minecraft") || item == Items.AIR) continue;
@@ -43,12 +46,13 @@ final class ItemCatalog {
                 category = Category.EGGS;
             }
             entries.add(entry(id, item.getTranslationKey(), item, category, ru, en));
+            addedItemIds.add(id);
         }
 
         // Логи могут содержать отдельные ID настенных вариантов, жидкостей и других блоков без предмета.
         for (Block block : Registries.BLOCK) {
             Identifier id = Registries.BLOCK.getId(block);
-            if (!id.getNamespace().equals("minecraft") || Registries.ITEM.containsId(id)) continue;
+            if (!id.getNamespace().equals("minecraft") || addedItemIds.contains(id)) continue;
             entries.add(entry(id, block.getTranslationKey(), block.asItem(), Category.BLOCKS, ru, en));
         }
         entries.sort(Comparator.comparing(Entry::russian, String.CASE_INSENSITIVE_ORDER).thenComparing(Entry::id));
